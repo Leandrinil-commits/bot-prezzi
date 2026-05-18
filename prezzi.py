@@ -9,8 +9,6 @@ from telegram.ext import Application, CommandHandler, MessageHandler, filters, C
 
 TELEGRAM_TOKEN = "8470911952:AAG_PheaHLid_mtsXWJux9R6VlQ1_r02Igg"
 FILE_DATABASE = "prodotti_salvati.txt"
-
-# --- LA TUA CHIAVE DI SCRAPERAPI INSERITA ---
 SCRAPER_API_KEY = "612b222fbdf7951245d9055a1fd0eaee"
 
 # --- FINTO SERVER PER IL CLOUD ---
@@ -19,7 +17,7 @@ def avvia_finto_server():
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b"Bot Online con Proxy!")
+            self.wfile.write(b"Bot Online con Proxy e Cancella!")
     port = int(os.environ.get("PORT", 8080))
     server = HTTPServer(("0.0.0.0", port), SafeHandler)
     server.serve_forever()
@@ -29,12 +27,10 @@ def estrai_prezzo_amazon(url):
     payload = {
         'api_key': SCRAPER_API_KEY,
         'url': url,
-        'country_code': 'it' # Forza l'uso di un IP italiano per vedere i prezzi in Italia
+        'country_code': 'it'
     }
     try:
-        # ScraperAPI gestisce da solo browser, cookie e rotazione IP
         risposta = requests.get('http://api.scraperapi.com', params=payload, timeout=30)
-        
         if risposta.status_code == 200:
             soup = BeautifulSoup(risposta.text, "html.parser")
             classe_prezzo = soup.find("span", class_="a-price-whole")
@@ -54,7 +50,7 @@ def salva_prodotto(chat_id, url, prezzo):
 async def controllo_prezzi_periodico(context: ContextTypes.DEFAULT_TYPE):
     if not os.path.exists(FILE_DATABASE):
         return
-    print("🔄 Controllo automatico dei prezzi con Proxy...")
+    print("🔄 Controllo automatico dei prezzi...")
     rimasti = []
     with open(FILE_DATABASE, "r", encoding="utf-8") as f:
         righe = f.readlines()
@@ -73,27 +69,73 @@ async def controllo_prezzi_periodico(context: ContextTypes.DEFAULT_TYPE):
         f.writelines(rimasti)
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Ciao! Sono attivo nel Cloud h24 e potenziato con Proxy! Mandami un link di Amazon. 💸")
+    await update.message.reply_text("Ciao! Mandami un link Amazon per il radar h24.\n\nComandi utili:\n📋 /lista - Vedi i tuoi prodotti\n❌ /cancella [numero] - Elimina un prodotto")
 
 async def lista_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = str(update.message.chat_id)
     if not os.path.exists(FILE_DATABASE):
-        await update.message.reply_text("Non stai ancora seguendo nessun prodotto!")
+        await update.message.reply_text("La tua lista radar è vuota!")
         return
     
     messaggio = "📋 **Prodotti nel tuo Radar:**\n\n"
+    indice = 1
     trovati = False
     with open(FILE_DATABASE, "r", encoding="utf-8") as f:
         for riga in f:
             if riga.strip() and riga.startswith(chat_id):
                 _, url, prezzo = riga.strip().split("|||")
-                messaggio += f"💰 Prezzo iniziale: {float(prezzo):.2f}€\n🔗 {url}\n\n"
+                messaggio += f"*{indice}.* Prezzo iniziale: {float(prezzo):.2f}€\n🔗 {url}\n\n"
+                indice += 1
                 trovati = True
                 
     if trovati:
+        messaggio += "💡 Per rimuovere un prodotto usa: `/cancella numero` (es: `/cancella 1`)"
         await update.message.reply_text(messaggio, parse_mode="Markdown", disable_web_page_preview=True)
     else:
         await update.message.reply_text("La tua lista radar è vuota!")
+
+async def cancella_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = str(update.message.chat_id)
+    if not context.args:
+        await update.message.reply_text("Specifica il numero del prodotto da cancellare! Es: `/cancella 1`", parse_mode="Markdown")
+        return
+    
+    try:
+        numero_da_cancellare = int(context.args[0])
+    except ValueError:
+        await update.message.reply_text("Inserisci un numero valido!")
+        return
+
+    if not os.path.exists(FILE_DATABASE):
+        await update.message.reply_text("Non hai prodotti salvati.")
+        return
+
+    righe_salvate = []
+    with open(FILE_DATABASE, "r", encoding="utf-8") as f:
+        righe_salvate = f.readlines()
+
+    nuove_righe = []
+    indice_corrente = 1
+    cancellato = False
+
+    for riga in righe_salvate:
+        if riga.strip():
+            if riga.startswith(chat_id):
+                if indice_corrente == numero_da_cancellare:
+                    cancellato = True
+                    # Saltiamo questa riga così viene eliminata
+                    indice_corrente += 1
+                    continue
+                indice_corrente += 1
+            nuove_righe.append(riga)
+
+    with open(FILE_DATABASE, "w", encoding="utf-8") as f:
+        f.writelines(nuove_righe)
+
+    if cancellato:
+        await update.message.reply_text(f"✅ Prodotto numero {numero_da_cancellare} rimosso dal radar!")
+    else:
+        await update.message.reply_text("❌ Numero non trovato nella tua lista.")
 
 async def gestisci_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
     testo_utente = update.message.text
@@ -105,15 +147,16 @@ async def gestisci_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
             salva_prodotto(chat_id, testo_utente, prezzo_attuale)
             await update.message.reply_text(f"🎯 **Inserito nel radar h24!**\nPrezzo: {prezzo_attuale:.2f}€")
         else:
-            await update.message.reply_text("❌ Nemmeno il proxy è riuscito a leggere la pagina stavolta. Amazon è blindata, riprova tra un minuto!")
+            await update.message.reply_text("❌ Errore temporaneo di lettura. Amazon è blindata, riprova tra un minuto!")
 
 def main():
     threading.Thread(target=avvia_finto_server, daemon=True).start()
     
-    print("Avvio del Bot Radar Cloud + Proxy...")
+    print("Avvio del Bot Radar Cloud Definitivo...")
     app = Application.builder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("lista", lista_command))
+    app.add_handler(CommandHandler("cancella", cancella_command))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, gestisci_link))
     
     job_queue = app.job_queue
