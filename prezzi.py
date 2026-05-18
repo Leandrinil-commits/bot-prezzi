@@ -10,35 +10,30 @@ from telegram.ext import Application, CommandHandler, MessageHandler, filters, C
 TELEGRAM_TOKEN = "8470911952:AAG_PheaHLid_mtsXWJux9R6VlQ1_r02Igg"
 FILE_DATABASE = "prodotti_salvati.txt"
 
+# --- LA TUA CHIAVE DI SCRAPERAPI INSERITA ---
+SCRAPER_API_KEY = "612b222fbdf7951245d9055a1fd0eaee"
+
 # --- FINTO SERVER PER IL CLOUD ---
 def avvia_finto_server():
     class SafeHandler(SimpleHTTPRequestHandler):
         def do_GET(self):
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b"Bot Online!")
+            self.wfile.write(b"Bot Online con Proxy!")
     port = int(os.environ.get("PORT", 8080))
     server = HTTPServer(("0.0.0.0", port), SafeHandler)
     server.serve_forever()
 
-# --- FUNZIONI DI SCRAPING POTENZIATE ---
+# --- FUNZIONE DI SCRAPING TRAMITE PROXY ---
 def estrai_prezzo_amazon(url):
-    # Usiamo dati di camuffamento molto più credibili per ingannare i blocchi del Cloud
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept-Language": "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Accept-Encoding": "gzip, deflate, br",
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
-        "Referer": "https://www.google.com/",
-        "Downlink": "10",
-        "Sec-CH-UA": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
-        "Sec-CH-UA-Mobile": "?0",
-        "Sec-CH-UA-Platform": '"Windows"'
+    payload = {
+        'api_key': SCRAPER_API_KEY,
+        'url': url,
+        'country_code': 'it' # Forza l'uso di un IP italiano per vedere i prezzi in Italia
     }
     try:
-        # Aggiungiamo una sessione per mantenere i cookie come un vero umano
-        session = requests.Session()
-        risposta = session.get(url, headers=headers, timeout=15)
+        # ScraperAPI gestisce da solo browser, cookie e rotazione IP
+        risposta = requests.get('http://api.scraperapi.com', params=payload, timeout=30)
         
         if risposta.status_code == 200:
             soup = BeautifulSoup(risposta.text, "html.parser")
@@ -59,7 +54,7 @@ def salva_prodotto(chat_id, url, prezzo):
 async def controllo_prezzi_periodico(context: ContextTypes.DEFAULT_TYPE):
     if not os.path.exists(FILE_DATABASE):
         return
-    print("🔄 Controllo automatico dei prezzi...")
+    print("🔄 Controllo automatico dei prezzi con Proxy...")
     rimasti = []
     with open(FILE_DATABASE, "r", encoding="utf-8") as f:
         righe = f.readlines()
@@ -78,7 +73,7 @@ async def controllo_prezzi_periodico(context: ContextTypes.DEFAULT_TYPE):
         f.writelines(rimasti)
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Ciao! Sono attivo nel Cloud 24/7! Mandami un link di Amazon e lo terrò d'occhio! Scrivi /lista per vedere i tuoi prodotti. 💸")
+    await update.message.reply_text("Ciao! Sono attivo nel Cloud h24 e potenziato con Proxy! Mandami un link di Amazon. 💸")
 
 async def lista_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = str(update.message.chat_id)
@@ -104,18 +99,18 @@ async def gestisci_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
     testo_utente = update.message.text
     chat_id = update.message.chat_id
     if "amazon" in testo_utente.lower() or "amzn" in testo_utente.lower():
-        await update.message.reply_text("Vedo il link! Lo inserisco nel radar Cloud... 🔍")
+        await update.message.reply_text("Vedo il link! Sto usando il tunnel Proxy per leggere Amazon senza blocchi... 🛡️")
         prezzo_attuale = estrai_prezzo_amazon(testo_utente)
         if prezzo_attuale:
             salva_prodotto(chat_id, testo_utente, prezzo_attuale)
             await update.message.reply_text(f"🎯 **Inserito nel radar h24!**\nPrezzo: {prezzo_attuale:.2f}€")
         else:
-            await update.message.reply_text("❌ Amazon ha bloccato la lettura automatica da questo server. Riprova tra un minuto, i server Cloud a volte devono insistere un po'!")
+            await update.message.reply_text("❌ Nemmeno il proxy è riuscito a leggere la pagina stavolta. Amazon è blindata, riprova tra un minuto!")
 
 def main():
     threading.Thread(target=avvia_finto_server, daemon=True).start()
     
-    print("Avvio del Bot Radar Cloud...")
+    print("Avvio del Bot Radar Cloud + Proxy...")
     app = Application.builder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("lista", lista_command))
