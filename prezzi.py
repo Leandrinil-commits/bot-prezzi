@@ -21,14 +21,25 @@ def avvia_finto_server():
     server = HTTPServer(("0.0.0.0", port), SafeHandler)
     server.serve_forever()
 
-# --- FUNZIONI DI SCRAPING E TELEGRAM ---
+# --- FUNZIONI DI SCRAPING POTENZIATE ---
 def estrai_prezzo_amazon(url):
+    # Usiamo dati di camuffamento molto più credibili per ingannare i blocchi del Cloud
     headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        "Accept-Language": "it-IT,it;q=0.9"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept-Language": "it-IT,it;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+        "Referer": "https://www.google.com/",
+        "Downlink": "10",
+        "Sec-CH-UA": '"Chromium";v="124", "Google Chrome";v="124", "Not-A.Brand";v="99"',
+        "Sec-CH-UA-Mobile": "?0",
+        "Sec-CH-UA-Platform": '"Windows"'
     }
     try:
-        risposta = requests.get(url, headers=headers, timeout=10)
+        # Aggiungiamo una sessione per mantenere i cookie come un vero umano
+        session = requests.Session()
+        risposta = session.get(url, headers=headers, timeout=15)
+        
         if risposta.status_code == 200:
             soup = BeautifulSoup(risposta.text, "html.parser")
             classe_prezzo = soup.find("span", class_="a-price-whole")
@@ -67,7 +78,27 @@ async def controllo_prezzi_periodico(context: ContextTypes.DEFAULT_TYPE):
         f.writelines(rimasti)
 
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Ciao! Sono attivo nel Cloud 24/7! Mandami un link di Amazon e lo terrò d'occhio! 💸")
+    await update.message.reply_text("Ciao! Sono attivo nel Cloud 24/7! Mandami un link di Amazon e lo terrò d'occhio! Scrivi /lista per vedere i tuoi prodotti. 💸")
+
+async def lista_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id = str(update.message.chat_id)
+    if not os.path.exists(FILE_DATABASE):
+        await update.message.reply_text("Non stai ancora seguendo nessun prodotto!")
+        return
+    
+    messaggio = "📋 **Prodotti nel tuo Radar:**\n\n"
+    trovati = False
+    with open(FILE_DATABASE, "r", encoding="utf-8") as f:
+        for riga in f:
+            if riga.strip() and riga.startswith(chat_id):
+                _, url, prezzo = riga.strip().split("|||")
+                messaggio += f"💰 Prezzo iniziale: {float(prezzo):.2f}€\n🔗 {url}\n\n"
+                trovati = True
+                
+    if trovati:
+        await update.message.reply_text(messaggio, parse_mode="Markdown", disable_web_page_preview=True)
+    else:
+        await update.message.reply_text("La tua lista radar è vuota!")
 
 async def gestisci_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
     testo_utente = update.message.text
@@ -79,15 +110,15 @@ async def gestisci_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
             salva_prodotto(chat_id, testo_utente, prezzo_attuale)
             await update.message.reply_text(f"🎯 **Inserito nel radar h24!**\nPrezzo: {prezzo_attuale:.2f}€")
         else:
-            await update.message.reply_text("❌ Errore lettura pagina, riprova tra un minuto!")
+            await update.message.reply_text("❌ Amazon ha bloccato la lettura automatica da questo server. Riprova tra un minuto, i server Cloud a volte devono insistere un po'!")
 
 def main():
-    # Avviamo il finto server in sottofondo
     threading.Thread(target=avvia_finto_server, daemon=True).start()
     
     print("Avvio del Bot Radar Cloud...")
     app = Application.builder().token(TELEGRAM_TOKEN).build()
     app.add_handler(CommandHandler("start", start_command))
+    app.add_handler(CommandHandler("lista", lista_command))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, gestisci_link))
     
     job_queue = app.job_queue
